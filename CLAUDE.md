@@ -50,6 +50,7 @@ A numeração de seções começa em **1**, nunca em 0 — inclusive subtópicos
 | `spec_modulo_compras.md` | Consulta de Pedidos de Compra (integração via fila, ver `spec_modulo_integracao.md` seção 3.3) |
 | `spec_config_filial.md` | Unificação `filiais` + `etl_empresa` → `config_filial` (planejado) |
 | `deploy_digitalocean.md` | DigitalOcean App Platform; template do App Spec em `.do/app.yaml` |
+| `deploy/nc-rrcm/LEIA-ME.md` | Contingência em Docker Compose no servidor nc-rrcm (192.168.15.210), em uso desde 04/12/2026 |
 
 ## Arquitetura
 
@@ -94,3 +95,5 @@ O `vite.config.ts` deriva a versão do hash do commit, embute no bundle e emite 
 ## Deploy
 
 DigitalOcean App Platform, `deploy_on_push` em `master`: static site (portal) + web service (api) + um job `PRE_DEPLOY` que roda as migrations + um job `SCHEDULED` por entidade sincronizada. O `PRE_DEPLOY` roda com a versão **antiga** ainda servindo, então toda migration precisa ser aditiva e compatível com o código anterior — remover ou renomear coluna que ele lê derruba produção durante a janela do deploy (ver `deploy_digitalocean.md`, seção 7.1). `.do/app.yaml` é template com placeholders `ALTERAR-AQUI` — segredos reais só no painel da DO, nunca no arquivo. `catchall_document: index.html` no static site é obrigatório (SPA); sem ele, F5 em qualquer rota devolve 404.
+
+Contingência (conta da DO bloqueada em 30/11/2026): o portal roda em Docker Compose no servidor nc-rrcm, com o banco no MySQL do RRCM Fiscal, e lá o deploy é manual (`deploy/nc-rrcm/LEIA-ME.md`). Um job agendado novo entra no `.do/app.yaml` **e** no `deploy/nc-rrcm/crontab`.

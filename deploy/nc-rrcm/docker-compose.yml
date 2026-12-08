@@ -1,0 +1,70 @@
+# jnk-portal no nc-rrcm (192.168.15.210), ao lado do RRCM Fiscal e do Nextcloud.
+# Contingência da conta da DigitalOcean, bloqueada em 30/11/2026.
+#
+# Banco: usa o MySQL do compose do RRCM Fiscal (/srv/rrcm-fiscal/app/deploy/nc-rrcm), banco jnk_portal_base,
+# usuário jnk_portal (acesso só a esse banco). Um MySQL só economiza memória (o servidor tem 8 GB).
+# Por isso este compose entra na rede rrcm-fiscal_default: o RRCM Fiscal precisa estar no ar antes.
+#
+# Site: nginx em 127.0.0.1:8082; o Apache do host publica em https://portal.jnakao.com.br:9443.
+# Subir: docker compose up -d --build   (o serviço "cron" fica de fora até a SysEmp voltar: ver LEIA-ME)
+
+name: jnk-portal
+
+x-app: &app
+  build:
+    context: ../..
+    dockerfile: deploy/nc-rrcm/Dockerfile
+  image: jnk-portal-app:local
+  env_file: .env
+  environment: &app-env
+    DB_HOST: mysql
+    DB_PORT: "3306"
+    DB_CA_CERT: ""
+  networks: [default, banco]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  # Migrations (como o job PRE_DEPLOY da DO): roda e sai; a API só sobe se ele terminar bem.
+  migrar:
+    <<: *app
+    command: ["npm", "run", "migrate", "--workspace=apps/api"]
+    restart: "no"
+
+  api:
+    <<: *app
+    depends_on:
+      migrar: { condition: service_completed_successfully }
+    mem_limit: 768m
+
+  # Jobs agendados (os 15 do App Spec). Perfil "cron": não sobe com o "up" comum.
+  #   Ligar:   docker compose --profile cron up -d cron
+  #   Desligar: docker compose stop cron
+  cron:
+    <<: *app
+    command: ["supercronic", "-passthrough-logs", "/app/crontab"]
+    profiles: ["cron"]
+    depends_on:
+      migrar: { condition: service_completed_successfully }
+    mem_limit: 768m
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/nc-rrcm/web.Dockerfile
+    image: jnk-portal-web:local
+    ports:
+      - "127.0.0.1:8082:80"
+    depends_on: [api]
+    restart: unless-stopped
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+networks:
+  banco:
+    external: true
+    name: rrcm-fiscal_default

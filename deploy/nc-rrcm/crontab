@@ -1,0 +1,18 @@
+# Jobs agendados do jnk-portal (os mesmos do App Spec da DigitalOcean), horário de Brasília (TZ do container).
+# Executados pelo supercronic no serviço "cron" do docker-compose.
+# min hora dia mês semana  comando
+30 * * * *   npm run cron:sincronizar --workspace=apps/api -- notas_fiscais
+15 * * * *   npm run cron:sincronizar --workspace=apps/api -- estoque
+0 6 * * *    npm run cron:sincronizar --workspace=apps/api -- empresas
+0 * * * *    npm run cron:sincronizar --workspace=apps/api -- produtos
+15 6 * * *   npm run cron:sincronizar --workspace=apps/api -- etl_empresa
+15 * * * *   npm run cron:sincronizar --workspace=apps/api -- parceiros
+15 * * * *   npm run cron:sincronizar --workspace=apps/api -- representantes
+30 * * * *   npm run cron:sincronizar --workspace=apps/api -- precos
+30 * * * *   npm run cron:sincronizar --workspace=apps/api -- pedidos
+50 * * * *   npm run cron:sincronizar --workspace=apps/api -- pedidos_compra
+20 * * * *   npm run cron:sincronizar --workspace=apps/api -- notas_compra
+45 * * * *   npm run cron:sincronizar --workspace=apps/api -- etl_produto
+45 * * * *   npm run cron:sincronizar --workspace=apps/api -- etl_fatcom
+30 * * * *   npm run cron:sincronizar --workspace=apps/api -- ml_estoque_full
+0 8 * * *    npm run cron:resumo-diario --workspace=apps/api
