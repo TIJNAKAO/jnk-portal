@@ -81,8 +81,9 @@ sudo kopia snapshot restore <ID> /tmp/restauracao                   # restaurar
   **Causa** (investigada em 08/12/2026): alguém aperta o botão liga/desliga do gabinete. Antes de cada desligamento
   o journal registra `systemd-logind: Power key pressed short`, seguido de um desligamento normal (42 ocorrências
   no journal). O servidor também é ligado na mão: não há despertador no relógio do computador e os horários variam.
-  É um PC de mesa (placa Intel H61) e passa por computador comum. A queda de 07/12 às 17:30 foi outra coisa: o
-  journal para sem desligamento (falta de energia, cabo puxado ou botão segurado).
+  É um PC de mesa (placa Intel H61) e passa por computador comum. A queda de 07/12 às 17:30 foi outra coisa: um
+  pico de energia, e o journal para sem desligamento. O MySQL voltou em 08/12 sem erro de recuperação no log e o
+  backup dessa manhã gerou os dumps completos.
 
   ```bash
   last -x reboot shutdown | head                                    # quando ligou e desligou
@@ -95,5 +96,11 @@ sudo kopia snapshot restore <ID> /tmp/restauracao                   # restaurar
   2. Opcional, só depois do combinado: `HandlePowerKey=ignore` em `/etc/systemd/logind.conf` (exige sudo). Sem
      o combinado, quem estranhar o botão "sem efeito" pode segurá-lo e forçar um desligamento brusco, pior que o atual.
   3. Na BIOS, ligar sozinho quando a energia voltar ("Restore on AC Power Loss = Power On").
-  4. Nobreak com cabo USB ligado ao servidor. O NUT já está instalado, mas desativado e com a configuração padrão;
+  4. Nobreak com cabo USB ligado ao servidor: também protege contra picos como o de 07/12. Decidido em 08/12/2026:
+     **APC Back-UPS BZ2200I-BR** (2200 VA / 1360 W, entrada e saída em 220 V, semi-senoidal), só para o 210 e os dois
+     roteadores (Claro e Vivo), cerca de 100 W. A instalação é toda em 220 V; o BZ1500PBI-BR, cogitado antes, tem
+     saída em 115 V. O 211 (Dell Precision 7820, fonte de 950 W ou 1400 W com PFC ativo e Quadro GP100) fica de
+     fora: esse tipo de fonte pode desligar quando o nobreak semi-senoidal passa para a bateria. Notebook e monitores
+     também ficam de fora. Os BZ brasileiros (linha Microsol) usam o driver `microsol-apc` do NUT, não o
+     `usbhid-ups`; o NUT 2.8.1 do servidor já tem esse driver. O NUT já está instalado, mas desativado e com a configuração padrão;
      falta configurá-lo para desligar com segurança quando a bateria estiver acabando.
