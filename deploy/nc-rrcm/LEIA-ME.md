@@ -50,6 +50,30 @@ docker compose stop cron                   # desligar
 Nunca deixar os jobs ligados aqui e na DigitalOcean ao mesmo tempo, porque as duas instâncias
 consumiriam a mesma fila SysEmp. Um job novo no `.do/app.yaml` precisa entrar também no `crontab` desta pasta.
 
-## 4. Pendências conhecidas
+## 4. Backup
 
-- Não está confirmado se o backup diário `backup-rrcm-fiscal` (Kopia, para o Backblaze B2) inclui o banco `jnk_portal_base`.
+O backup é feito pelo serviço `backup-rrcm-fiscal` do RRCM Fiscal, que é dono do script. Uma cópia legível está em
+`/srv/rrcm-fiscal/app/deploy/nc-rrcm/backup-rrcm-fiscal` (a instalada, em `/usr/local/sbin`, só abre com sudo).
+Uma vez por dia (timer às 02:15 com `Persistent=true`), ele:
+
+1. Gera o `mysqldump --single-transaction` do `rrcm_fiscal` e do `jnk_portal_base` e confere se cada dump terminou inteiro.
+2. Junta o `.env` desta pasta, que tem a `PARAMETROS_ENCRYPTION_KEY` (sem ela as credenciais das integrações
+   não decifram depois de uma restauração), e o `docker-compose.yml`.
+3. Envia `/srv/rrcm-fiscal/backup` ao Backblaze B2 pelo Kopia, no mesmo repositório do Nextcloud.
+
+Conferido em 08/12/2026: execuções de 04, 05, 07 e 08/12 com sucesso, dump do portal com 4,3 GB.
+
+```bash
+journalctl -u backup-rrcm-fiscal --no-pager -n 30                  # últimas execuções
+sudo kopia snapshot list /srv/rrcm-fiscal/backup                    # snapshots no B2
+sudo kopia snapshot restore <ID> /tmp/restauracao                   # restaurar
+```
+
+## 5. Pendências conhecidas
+
+- **O servidor não fica ligado 24 horas.** O `last -x reboot shutdown` mostra o servidor desligando toda noite
+  (entre 19h e 23h), ligando de manhã (entre 5h e 9h) e dias ou fins de semana inteiros desligado. De 07 para 08/12
+  não há desligamento registrado (queda de energia ou desligamento forçado). Enquanto isso não for resolvido:
+  - o portal fica fora do ar à noite e nos fins de semana;
+  - o backup das 02:15 só roda de manhã, quando o servidor liga;
+  - com o serviço `cron` ligado, as sincronizações de hora em hora param nesses períodos.
