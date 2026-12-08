@@ -77,3 +77,23 @@ sudo kopia snapshot restore <ID> /tmp/restauracao                   # restaurar
   - o portal fica fora do ar à noite e nos fins de semana;
   - o backup das 02:15 só roda de manhã, quando o servidor liga;
   - com o serviço `cron` ligado, as sincronizações de hora em hora param nesses períodos.
+
+  **Causa** (investigada em 08/12/2026): alguém aperta o botão liga/desliga do gabinete. Antes de cada desligamento
+  o journal registra `systemd-logind: Power key pressed short`, seguido de um desligamento normal (42 ocorrências
+  no journal). O servidor também é ligado na mão: não há despertador no relógio do computador e os horários variam.
+  É um PC de mesa (placa Intel H61) e passa por computador comum. A queda de 07/12 às 17:30 foi outra coisa: o
+  journal para sem desligamento (falta de energia, cabo puxado ou botão segurado).
+
+  ```bash
+  last -x reboot shutdown | head                                    # quando ligou e desligou
+  journalctl --no-pager -o short-iso | grep "Power key pressed"     # apertos do botão
+  ```
+
+  **O que fazer:**
+  1. Combinar com quem fecha o escritório que o servidor não é desligado, e etiquetar o gabinete
+     ("SERVIDOR – NÃO DESLIGAR").
+  2. Opcional, só depois do combinado: `HandlePowerKey=ignore` em `/etc/systemd/logind.conf` (exige sudo). Sem
+     o combinado, quem estranhar o botão "sem efeito" pode segurá-lo e forçar um desligamento brusco, pior que o atual.
+  3. Na BIOS, ligar sozinho quando a energia voltar ("Restore on AC Power Loss = Power On").
+  4. Nobreak com cabo USB ligado ao servidor. O NUT já está instalado, mas desativado e com a configuração padrão;
+     falta configurá-lo para desligar com segurança quando a bateria estiver acabando.
