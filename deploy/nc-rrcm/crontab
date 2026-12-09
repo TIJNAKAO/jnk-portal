@@ -14,5 +14,7 @@
 20 * * * *   npm run cron:sincronizar --workspace=apps/api -- notas_compra
 45 * * * *   npm run cron:sincronizar --workspace=apps/api -- etl_produto
 45 * * * *   npm run cron:sincronizar --workspace=apps/api -- etl_fatcom
-30 * * * *   npm run cron:sincronizar --workspace=apps/api -- ml_estoque_full
+# Desligado no nc-rrcm desde 09/12/2026: o SECRET do Mercado Livre não decifra com a chave deste servidor
+# (falta redigitar em Configurador → Parâmetros) e o /items respondia 403 (correção no branch ml-items-bulk).
+#30 * * * *   npm run cron:sincronizar --workspace=apps/api -- ml_estoque_full
 0 8 * * *    npm run cron:resumo-diario --workspace=apps/api

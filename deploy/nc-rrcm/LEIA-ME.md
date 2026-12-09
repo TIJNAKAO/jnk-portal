@@ -40,12 +40,21 @@ ssh nc-rrcm 'cd /srv/jnk-portal/app/deploy/nc-rrcm && docker compose ps -a && do
 
 ## 3. Jobs agendados (serviço `cron`)
 
-Estão **desligados** desde a implantação, à espera da SysEmp:
+Ligados em 09/12/2026, com 14 dos 15 jobs. Ficaram desligados da implantação (04/12) até essa data.
 
 ```bash
-docker compose --profile cron up -d cron   # ligar
-docker compose stop cron                   # desligar
+docker compose --profile cron up -d --build --no-deps cron   # ligar (o crontab vai dentro da imagem: mudou, refaz)
+docker compose stop cron                                      # desligar
+docker compose logs -f cron                                   # acompanhar
 ```
+
+O `ml_estoque_full` está comentado no `crontab`: o `SECRET` do Mercado Livre não decifra com a chave deste
+servidor (falta redigitar em Configurador → Parâmetros) e o `/items` já respondia 403 na DO (correção no branch
+`ml-items-bulk`). Para religar, descomentar a linha e refazer o serviço `cron`.
+
+A `PARAMETROS_ENCRYPTION_KEY` deste servidor não é a da DigitalOcean. Os parâmetros sensíveis cifrados lá não
+abrem aqui e precisam ser redigitados no portal. Em 09/12/2026 foram redigitados `SYSEMP/TOKEN` e
+`EMAIL/SMTP_PASSWORD`; faltam `MERCADO_LIVRE/SECRET` e `TI/AGENTE_API_KEY`.
 
 Nunca deixar os jobs ligados aqui e na DigitalOcean ao mesmo tempo, porque as duas instâncias
 consumiriam a mesma fila SysEmp. Um job novo no `.do/app.yaml` precisa entrar também no `crontab` desta pasta.
