@@ -8,6 +8,7 @@ import { authRouter } from './routes/auth.js';
 import { avisosRouter } from './routes/avisos.js';
 import { comprasCustoUltimaEntradaRouter } from './routes/comprasCustoUltimaEntrada.js';
 import { comprasPedidosRouter } from './routes/comprasPedidos.js';
+import { dashMcMensalRouter } from './routes/dash/mcMensal.js';
 import { dashMcVendasRouter } from './routes/dash/mcVendas.js';
 import { estoqueCurvaAbcRouter } from './routes/estoqueCurvaAbc.js';
 import { estoqueFechamentoComparativoRouter } from './routes/estoqueFechamentoComparativo.js';
@@ -102,6 +103,7 @@ app.use('/api/faturamento/precos', faturamentoPrecosRouter);
 // DASH JULINHO: visoes gerenciais novas, isoladas dos modulos acima.
 // Ver Specs/spec_modulo_dash.md.
 app.use('/api/dash/mc-vendas', dashMcVendasRouter);
+app.use('/api/dash/mc-mensal', dashMcMensalRouter);
 
 app.use((req, res) => {
   res.status(404).json({ erro: `Rota não encontrada: ${req.method} ${req.path}` });

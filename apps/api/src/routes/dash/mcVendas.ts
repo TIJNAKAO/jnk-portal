@@ -5,6 +5,8 @@ import { requirePermissao } from '../../middlewares/requirePermissao.js';
 import { buscarEmpresasPermitidas } from '../../services/escopoEmpresas.js';
 import { buscarFiltrosDisponiveis } from '../../services/faturamento.js';
 import { buscarLinhasAuditoria, buscarResumoAuditoria, regraValida } from '../../services/dash/auditoriaFiscal.js';
+import { hojeBrasilia } from '../../services/dash/datas.js';
+import { buscarPrevisao } from '../../services/dash/mcPrevisao.js';
 import {
   buscarLinhasCompletas,
   buscarLinhasPaginadas,
@@ -59,6 +61,20 @@ dashMcVendasRouter.get('/filtros', requirePermissao(ROTA, 'podeVisualizar'), asy
 dashMcVendasRouter.get('/resumo', requirePermissao(ROTA, 'podeVisualizar'), async (req, res) => {
   const filtros = extrairFiltros(req.query as Record<string, string | undefined>);
   res.json(await buscarResumo(filtros, await buscarEmpresasPermitidas(req.usuario!.id)));
+});
+
+/**
+ * Previsão do mês do fim do período filtrado (seção 2.7). Período e faixa
+ * não restringem: a previsão olha sempre o mês inteiro.
+ */
+dashMcVendasRouter.get('/previsao', requirePermissao(ROTA, 'podeVisualizar'), async (req, res) => {
+  const { faixa: _faixa, dataInicio: _inicio, dataFim, ...filtros } = extrairFiltros(
+    req.query as Record<string, string | undefined>,
+  );
+  const hoje = hojeBrasilia();
+  // Data futura no filtro não vira previsão de um mês que ainda não começou.
+  const referencia = dataFim && dataFim < hoje ? dataFim : hoje;
+  res.json(await buscarPrevisao(filtros, await buscarEmpresasPermitidas(req.usuario!.id), referencia, hoje));
 });
 
 dashMcVendasRouter.get('/ranking', requirePermissao(ROTA, 'podeVisualizar'), async (req, res) => {
@@ -129,6 +145,7 @@ const COLUNAS_EXCEL: Partial<ExcelJS.Column>[] = [
   { header: 'FRETE VENDEDOR', key: 'frete', width: 16, style: { numFmt: MOEDA } },
   { header: 'MC R$', key: 'mc', width: 14, style: { numFmt: MOEDA } },
   { header: 'MC %', key: 'percMc', width: 10, style: { numFmt: PERCENTUAL } },
+  { header: 'PREÇO UNIT. P/ MC 5%', key: 'preco5', width: 20, style: { numFmt: MOEDA } },
 ];
 
 /** `2026-11-26` → `26/11/2026`, sem passar por `Date`: data de NF não tem fuso. */
@@ -139,7 +156,7 @@ function dataBr(iso: string): string {
 
 function linhaParaExcel(l: LinhaMcVendas) {
   // Custo e MC nulos ficam em branco: zero seria lido como "margem nula".
-  return { ...l, data: dataBr(l.data) };
+  return { ...l, data: dataBr(l.data), preco5: l.precosMeta?.find((p) => p.meta === 5)?.preco ?? null };
 }
 
 dashMcVendasRouter.get('/exportar', requirePermissao(ROTA, 'podeVisualizar'), async (req, res) => {

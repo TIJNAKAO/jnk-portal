@@ -143,3 +143,88 @@ export function classificarAbc(mcs: (number | null)[]): (ClasseAbc | null)[] {
 
   return classes;
 }
+
+// ---- Preço para uma meta de margem ----
+
+/** Metas de MC % para as quais a tela mostra o preço. A primeira é a da coluna "Preço p/ 5%". */
+export const METAS_PRECO = [5, 8, 10, 15, 20] as const;
+
+/**
+ * Premissas por unidade tiradas de uma venda já feita: o que muda com o
+ * preço (tarifa e imposto, em % da venda) e o que não muda (custo e frete,
+ * em R$). Mesma conta do `preco.js` do JNAKAO27.
+ */
+export interface PremissasPreco {
+  precoUnitario: number;
+  custoUnitario: number;
+  freteUnitario: number;
+  /** Tarifa do canal em % do valor da venda. */
+  tarifaPerc: number;
+  /** ICMS + PIS/COFINS + DIFAL em % do valor da venda. */
+  impostoPerc: number;
+}
+
+/** `null` sem custo, sem venda ou sem quantidade: não há de onde tirar a premissa. */
+export function premissasPreco(c: ComponentesMc, qtde: number): PremissasPreco | null {
+  if (c.custoLiquido === null || !(c.vendas > 0) || !(qtde > 0)) return null;
+  return {
+    precoUnitario: c.vendas / qtde,
+    custoUnitario: c.custoLiquido / qtde,
+    freteUnitario: c.frete / qtde,
+    tarifaPerc: (c.tarifa / c.vendas) * 100,
+    impostoPerc: ((c.icms + c.pisCofins + c.difal) / c.vendas) * 100,
+  };
+}
+
+/**
+ * Preço unitário que deixa a MC % pedida, mantidas as premissas:
+ * preço = (custo + frete) ÷ (1 − tarifa% − imposto% − meta%).
+ *
+ * Arredonda para cima no centavo, para nunca ficar abaixo da meta. `null`
+ * quando tarifa + imposto + meta não cabem no preço (sobra de 1% ou menos):
+ * nenhum preço chega lá.
+ */
+export function precoParaMeta(p: PremissasPreco, meta: number): number | null {
+  const sobra = 1 - (p.tarifaPerc + p.impostoPerc + meta) / 100;
+  if (!(sobra > 0.01)) return null;
+  return Math.ceil(((p.custoUnitario + p.freteUnitario) / sobra) * 100 - 1e-6) / 100;
+}
+
+// ---- Previsão do mês ----
+
+export interface EntradaPrevisao {
+  diasNoMes: number;
+  /** Dia do mês até onde há realizado (hoje, no mês em andamento). */
+  diaReferencia: number;
+  emAndamento: boolean;
+  /** Realizado do dia 1 até o dia de referência, inclusive o dia em andamento. */
+  realizado: number;
+  /** Realizado só dos dias fechados (dia 1 até a véspera do dia de referência). */
+  realizadoDiasFechados: number;
+}
+
+export interface ResultadoPrevisao {
+  /** `null` quando ainda não há dia fechado para tirar a média (dia 1 do mês). */
+  previsto: number | null;
+  mediaDiaria: number | null;
+  diasFechados: number;
+  diasRestantes: number;
+}
+
+/**
+ * previsto = realizado + média diária dos dias fechados × dias que faltam.
+ *
+ * O dia em andamento entra no realizado mas não na média: metade de um dia
+ * puxaria a média para baixo. É a conta do JNAKAO27 (10/12: realizado +
+ * média dos 9 dias fechados × 21 dias).
+ */
+export function preverMes(e: EntradaPrevisao): ResultadoPrevisao {
+  if (!e.emAndamento) {
+    return { previsto: e.realizado, mediaDiaria: null, diasFechados: e.diaReferencia, diasRestantes: 0 };
+  }
+  const diasFechados = Math.max(0, e.diaReferencia - 1);
+  const diasRestantes = Math.max(0, e.diasNoMes - e.diaReferencia);
+  if (diasFechados === 0) return { previsto: null, mediaDiaria: null, diasFechados, diasRestantes };
+  const mediaDiaria = e.realizadoDiasFechados / diasFechados;
+  return { previsto: e.realizado + mediaDiaria * diasRestantes, mediaDiaria, diasFechados, diasRestantes };
+}

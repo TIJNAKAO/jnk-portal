@@ -202,13 +202,78 @@ Perfis (seção 1.2).
    sincronizado (spec de Integração, seção 4.3).
 3. **Canceladas e devoluções do período** como indicadores.
 4. **Abas Análise e Preços** do módulo original (efeito de promoção, faixas
-   de preço, simulador, preço de maior lucro por dia).
+   de preço, simulador livre, preço de maior lucro por dia). A calculadora de
+   preço por meta de margem entrou (seção 2.8); o resto continua fora.
 5. **Ads** rateado por venda.
 6. **Leitura do XML da NF-e.** Os impostos vêm do payload da SysEmp, que
    espelha a nota. Ler o XML direto só se justifica se aparecer divergência
    entre os dois.
 
-### 2.7. A validar com dado real
+### 2.7. Previsão do mês
+
+**API:** `/api/dash/mc-vendas/previsao` · painel no topo da MC Vendas.
+
+Trazida do portal JNAKAO27 (levantamento de 10/12/2026). Prevê o mês do fim
+do período filtrado (data futura vira hoje). Usa os filtros de empresa,
+canal, marca e busca; período e faixa não se aplicam, porque a previsão
+olha sempre o mês inteiro.
+
+```
+previsto = realizado + média diária dos dias fechados × dias que faltam
+média    = realizado do dia 1 até a véspera ÷ dias fechados
+```
+
+- O dia em andamento entra no realizado, mas não na média: meio dia
+  puxaria a média para baixo. No dia 1 não há dia fechado e a previsão
+  fica em branco.
+- Mês já encerrado: previsto = realizado ("Fechamento de …").
+- **MC prevista** é a mesma conta sobre a MC; a **% MC prevista** é a MC
+  prevista sobre as vendas com custo previstas (seção 2.4: venda sem custo
+  não entra na base).
+- Comparativos: o mês anterior inteiro, e o **mesmo período** (dia 1 até o
+  mesmo dia) do mês anterior, para vendas e SKUs vendidos.
+- Cada período é valorizado pelo fechamento vigente no seu próprio fim
+  (seção 2.2), então o mês anterior é comparado com o custo dele.
+- "Hoje" é o calendário de Brasília (`services/dash/datas.ts`), não o fuso
+  do processo Node.
+
+Diferença para o JNAKAO27: lá a base é o pedido do Mercado Livre no
+instante da venda; aqui é a NF que já passou pelo ETL de hora em hora. A
+venda de hoje entra conforme é faturada, então a previsão do dia tende a
+ficar abaixo da dele nas primeiras horas.
+
+São quatro consultas (mês corrente, dias fechados, mês anterior, mesmo
+período), em sequência, cada uma com o JOIN de custo. Se pesar, é o mesmo
+caminho da seção 2.9: materializar o custo vigente.
+
+### 2.8. Preço para a meta de margem
+
+Botão sob a MC % de cada venda: **"p/ 5%: R$ x"** (o preço unitário que
+daria 5% de MC) ou **"≥ 5%"** quando a venda já passou disso. Abre a
+calculadora com as metas de 5, 8, 10, 15 e 20%. O Excel leva a coluna
+"Preço unit. p/ MC 5%". Trazido do `preco.js` do JNAKAO27.
+
+```
+premissas, por unidade, tiradas da própria venda:
+  custo    = custo líquido ÷ qtde        frete = frete ÷ qtde
+  tarifa % = tarifa ÷ valor da venda     imposto % = (ICMS + PIS/COFINS + DIFAL) ÷ valor da venda
+
+preço(meta) = (custo + frete) ÷ (1 − tarifa % − imposto % − meta %)
+```
+
+- Arredonda para cima no centavo: o preço nunca fica abaixo da meta.
+- Sobra de 1% ou menos no denominador = "não cabe no preço" (nenhum preço
+  chega à meta).
+- Sem custo não há premissa, e o botão não aparece.
+- Os preços saem da API (`mcVendasCalculos.precoParaMeta`), linha a linha;
+  a tela só mostra. A calculadora não tem campo livre de preço ou custo,
+  para nenhuma fórmula morar no front.
+- Limitação conhecida: tarifa e imposto ficam no percentual desta venda.
+  Trocar de faixa de preço pode mudar a tarifa do canal (taxa fixa abaixo
+  de R$ 79 no Mercado Livre). O portal só calcula; trocar o preço do
+  anúncio continua sendo feito no painel do canal.
+
+### 2.9. A validar com dado real
 
 Não houve acesso ao banco de produção durante o desenvolvimento. Conferir no
 primeiro uso:
@@ -262,12 +327,38 @@ possivelmente pago a mais.
 As duas últimas são esperadas em produto monofásico e em ICMS já retido por
 substituição; a regra não distingue esses casos.
 
+**Regras interestaduais** (trazidas do Robô Tributário do JNAKAO27). Usam
+dado que o fato não tem, juntado por `JOIN_FISCAL`: UF do emitente
+(`sysemp_empresa`), origem da mercadoria (`sysemp_produto_origem`, por
+código auxiliar e empresa) e alíquota interna da UF de destino
+(`dash_fiscal_aliquota_uf`, migration 047). Os JOINs são tabelas derivadas
+que só expõem colunas `fis_*`, para os filtros sem alias não ficarem
+ambíguos. Emitente e origem só existem para notas da SysEmp: item do KPL
+nunca cai nessas regras.
+
+| Regra | Alerta quando | Coluna "esperado" |
+|---|---|---|
+| Alíquota interestadual fora da regra | venda para outra UF, origem cadastrada, ICMS destacado e alíquota ≠ esperada: **4%** para origem 1, 2, 3 ou 8; **7%** do Sul/Sudeste (exceto ES) para N/NE/CO e ES; **12%** nos demais casos (Res. SF 22/1989 e 13/2012). Origens 6 e 7 (sem similar, lista CAMEX) não vão a 4% | alíquota esperada |
+| Venda a não contribuinte de outra UF sem DIFAL | CFOP 6107/6108 (com ou sem ponto), ICMS destacado e DIFAL + FECP zerados (EC 87/2015) | DIFAL por base simples, quando há alíquota interna |
+| DIFAL não bate com a alíquota interna | DIFAL destacado (sem o FECP) difere da **base simples**, base × (interna − interestadual), **e** da **base dupla**, ((base − ICMS origem) ÷ (1 − interna)) × interna − ICMS origem | DIFAL por base simples |
+
+A alíquota interna é **sem FECP**: o FECP chega separado em `vt_fecp` e a
+regra compara só `vt_icms_difal`. Os valores iniciais da
+`dash_fiscal_aliquota_uf` são a tabela em uso no JNAKAO27 em 10/12/2026,
+que o próprio portal marca como "ainda precisa ser validada pelo contador".
+Corrigir = nova migration com `UPDATE`. A linha de cada alerta mostra UF de
+origem → destino, origem do produto e a alíquota interna usada.
+
 ### 3.3. Fora desta entrega
 
-- Regras que dependem de dado que o fato não tem: UF do emitente (para
-  validar alíquota interestadual por destino), se o destinatário é
-  contribuinte (para validar a presença do DIFAL), tabela de NCM
-  monofásico e de alíquotas internas por UF.
+- Tabela de NCM monofásico (para separar a venda sem PIS/COFINS legítima).
+  Alíquota interestadual, presença do DIFAL e alíquotas internas por UF
+  entraram (seção 3.2); o contribuinte é inferido pelo CFOP 6107/6108.
+- "Conferido" por alerta (no JNAKAO27, `POST /api/fiscal/conferir`): exige
+  tabela `dash_` gravável e ainda não foi pedido.
+- A análise diária por IA do Robô Tributário (Anthropic, com custo por
+  execução): não trazida; depende de decisão. Se vier, a chave fica em
+  `parametros_sistema`, cifrada como as demais.
 - Auditoria das notas de **entrada** (crédito aproveitado).
 - Comparação com o XML da NF-e ou com a apuração da contabilidade.
 
@@ -277,3 +368,75 @@ Sem acesso ao banco no desenvolvimento, as regras não foram calibradas. É
 esperado que alguma gere ruído na primeira execução (por exemplo, base de
 PIS/COFINS que já desconta o DIFAL além do ICMS, como aparece nas notas
 interestaduais). Ajustar a condição da regra, não a tolerância.
+
+Nas regras interestaduais (10/12/2026), conferir também:
+
+- o formato do CFOP em `etl_fatcom` (a regra aceita `6108` e `6.108`);
+- se `sysemp_produto_origem` vem preenchida para os produtos vendidos: sem
+  origem, a regra da alíquota interestadual não acusa nada, e o silêncio
+  não quer dizer conformidade;
+- se `etl_fatcom.cd_produto` casa com `sysemp_produto.codigo_auxiliar`
+  (produto sem código auxiliar entra no fato pelo `id_produto` e fica sem
+  origem);
+- a tabela de alíquotas internas, com o contador, antes de levar alerta de
+  DIFAL a alguém.
+
+---
+
+## 4. MC Mensal
+
+**Rota:** `/dash/mc-mensal` · **API:** `/api/dash/mc-mensal` ·
+**Seed:** `046_dash_mc_mensal_seed.sql`
+
+Vendas e MC mês a mês, da empresa e por marca. Trazida do portal JNAKAO27
+(levantamento de 10/12/2026), sobre as mesmas fontes e a mesma fórmula da
+MC Vendas (seções 2.1 e 2.3). Nenhuma tabela nova.
+
+### 4.1. Custo de cada mês
+
+A diferença para a MC Vendas está no custo: **cada mês é valorizado pelo
+fechamento vigente no fim dele**, não no fim do período consultado. Com a
+regra da seção 2.2, uma série de 12 meses valorizaria janeiro com o custo
+de dezembro e deformaria o histórico. No JNAKAO27 a MC Mensal aparece
+negativa em todos os meses de 2026 enquanto o "ao vivo" de nov/dez é
+positivo; custo atual aplicado ao histórico é a explicação mais provável.
+
+Por isso a consulta não reaproveita o JOIN de custo da MC Vendas
+(`services/dash/mcMensal.ts`):
+
+1. vendas somadas por mês × grupo de empresa × produto × marca, separadas
+   entre "até o dia de corte" e o resto do mês;
+2. o histórico de custo médio por (grupo, produto, período), até o fim do
+   mês corrente;
+3. notas e SKUs distintos por mês.
+
+O casamento do custo vigente e os totais saem em memória
+(`mcMensalCalculos.ts`, coberto por teste): três consultas leves no lugar
+de doze com o JOIN pesado. Custo médio por período, custo zero ignorado e
+venda sem custo fora da MC, como na seção 2.2.
+
+### 4.2. Tela
+
+Filtros: período (últimos 12, 6 ou 3 meses, contando o corrente), empresa,
+canal e marca. Escopo de empresas e permissão como na seção 2.5.
+
+- **Cards:** vendas, MC R$ e MC % do mês corrente comparados com o mês
+  anterior **até o mesmo dia** (dia de hoje, em Brasília); mês anterior
+  fechado.
+- **Gráfico** de colunas: vendas por mês, com a MC em R$ (vermelha quando
+  negativa) e a MC % embaixo. `*` marca o mês em andamento. Barras em CSS,
+  sem Recharts (seção de arquitetura do CLAUDE.md: Recharts só na página
+  lazy do Faturamento).
+- **Mês a mês:** notas, vendas, MC R$, MC %, cada um com variação sobre o
+  mês anterior (em p.p. para a MC %), ticket (vendas ÷ notas), SKUs e
+  cobertura de custo. O mês em andamento compara até o mesmo dia; os
+  fechados, inteiros.
+- **Por marca:** as 100 marcas que mais venderam no período × meses, com
+  total e % das vendas, na métrica escolhida (vendas, MC R$ ou MC %).
+  Clicar numa marca filtra a tela por ela.
+
+### 4.3. Fora desta entrega
+
+- Exportação (no JNAKAO27, CSV do mês a mês e da tabela por marca).
+- Filtro por loja do Mercado Livre: o fato separa por empresa e canal, não
+  por conta do marketplace.

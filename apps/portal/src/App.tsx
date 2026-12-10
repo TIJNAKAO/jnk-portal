@@ -16,6 +16,7 @@ import { ParametrosPage } from './pages/config/ParametrosPage';
 import { PerfilPermissoesPage } from './pages/config/PerfilPermissoesPage';
 import { PerfisPage } from './pages/config/PerfisPage';
 import { UsuariosPage } from './pages/config/UsuariosPage';
+import { McMensalPage } from './pages/dash/McMensalPage';
 import { McVendasPage } from './pages/dash/McVendasPage';
 import { CurvaAbcPage } from './pages/estoque/CurvaAbcPage';
 import { FullMlPage } from './pages/estoque/FullMlPage';
@@ -121,6 +122,7 @@ export function App() {
             <Route path="/faturamento/precos" element={<PrecosPage />} />
 
             <Route path="/dash/mc-vendas" element={<McVendasPage />} />
+            <Route path="/dash/mc-mensal" element={<McMensalPage />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/modules" replace />} />

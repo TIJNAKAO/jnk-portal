@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { REGRAS, montarSqlResumo, regraValida } from './auditoriaFiscal.js';
+import { JOIN_FISCAL, REGRAS, montarSqlResumo, regraValida } from './auditoriaFiscal.js';
 
 /** Verifica as regras e o SQL gerado; não executa no banco. */
 
@@ -45,7 +45,8 @@ describe('montarSqlResumo', () => {
       expect(sql).toContain(`AS itens_${i}`);
       expect(sql).toContain(`AS vendas_${i}`);
     });
-    expect(sql).toContain('FROM etl_fatcom f WHERE ent_sai = ?');
+    expect(sql).toContain('FROM etl_fatcom f');
+    expect(sql).toContain('WHERE ent_sai = ?');
     // O único parâmetro é o do filtro: as regras não acrescentam nenhum.
     expect((sql.match(/\?/g) ?? []).length).toBe(1);
   });
@@ -56,5 +57,41 @@ describe('montarSqlResumo', () => {
       if (r.estimativa) expect(sql).toContain(`AS estimativa_${i}`);
       else expect(sql).not.toContain(`AS estimativa_${i}`);
     });
+  });
+});
+
+describe('regras com UF do emitente, origem do produto e alíquota interna', () => {
+  test('os JOINs só expõem colunas com prefixo fis_, para os filtros sem alias não ficarem ambíguos', () => {
+    const expostas = [...JOIN_FISCAL.matchAll(/ AS (\w+)/g)].map((m) => m[1]);
+    expect(expostas.length).toBeGreaterThan(0);
+    for (const coluna of expostas) expect(coluna).toMatch(/^fis_/);
+    expect(JOIN_FISCAL).not.toContain('?');
+  });
+
+  test('origem e UF do emitente só para notas da SysEmp (o KPL não tem essas tabelas)', () => {
+    expect(JOIN_FISCAL.match(/f\.origem_dados = 'SYSEMP'/g)?.length).toBe(2);
+  });
+
+  test('interestadual: 4% para importado (origem 1, 2, 3, 8); 7% do Sul/Sudeste para N/NE/CO/ES; senão 12%', () => {
+    const regra = regraValida('icms_interestadual');
+    expect(regra?.condicao).toContain('f.uf <> emit.fis_uf_emit');
+    expect(regra?.esperado).toContain('IN (1, 2, 3, 8) THEN 4');
+    expect(regra?.esperado).toContain('THEN 7');
+    expect(regra?.esperado).toContain('ELSE 12');
+    // Sem origem conhecida não há como saber se é 4%: a regra não acusa.
+    expect(regra?.condicao).toContain('org.fis_origem IS NOT NULL');
+  });
+
+  test('venda a não contribuinte para outra UF sem DIFAL (CFOP 6107/6108, com ou sem ponto)', () => {
+    const regra = regraValida('difal_ausente');
+    expect(regra?.condicao).toContain("REPLACE(f.cfop, '.', '') IN ('6107', '6108')");
+    expect(regra?.condicao).toContain('f.vt_icms_difal + f.vt_fecp = 0');
+  });
+
+  test('DIFAL destacado não bate nem com base simples nem com base dupla', () => {
+    const regra = regraValida('difal_conta');
+    expect(regra?.condicao).toContain('dest.fis_interna IS NOT NULL');
+    expect(regra?.condicao).toContain('f.vb_icms * (dest.fis_interna - f.aliq_icms) / 100');
+    expect(regra?.condicao).toContain('(1 - dest.fis_interna / 100)');
   });
 });

@@ -6,6 +6,8 @@ import { SERIE_1 } from '../../lib/paletaViz';
 import type { DirecaoOrdenacao } from '../../lib/tabela';
 import { useApi, useApiDownload } from '../../lib/useApi';
 import { FiltroMultiplo } from './FiltroMultiplo';
+import { PrecoMetaDialog, type PremissasPreco, type VendaParaPreco } from './PrecoMetaDialog';
+import { PrevisaoMes, type Previsao } from './PrevisaoMes';
 
 /**
  * MC Vendas: margem de contribuição venda a venda, para empresa de lucro
@@ -43,6 +45,8 @@ interface LinhaMc {
   frete: number;
   mc: number | null;
   percMc: number | null;
+  premissasPreco: PremissasPreco | null;
+  precosMeta: { meta: number; preco: number | null }[] | null;
   pedidoMarketplace: string | null;
   linkVenda: string | null;
   chaveNfe: string | null;
@@ -94,6 +98,7 @@ interface RegraAuditoria {
   itens: number;
   vendas: number;
   estimativa: number | null;
+  rotuloEsperado: string | null;
 }
 
 interface ResumoAuditoria {
@@ -128,6 +133,10 @@ interface LinhaAuditoria {
   aliqCofins: number;
   cofins: number;
   estimativa: number | null;
+  ufEmitente: string | null;
+  origem: number | null;
+  aliqInterna: number | null;
+  esperado: number | null;
 }
 
 interface OpcaoFiltro {
@@ -255,6 +264,38 @@ function LinhaComponente({ nome, valor, base }: { nome: string; valor: number; b
   );
 }
 
+/**
+ * Botão "p/ 5%" sob a MC % de cada venda: o preço unitário que daria 5% de
+ * MC, ou "≥ 5%" quando a venda já passou disso. Abre a calculadora com as
+ * outras metas. Sem custo não há premissa, e o botão não aparece.
+ */
+function BotaoPreco({ linha: l, onAbrir }: { linha: LinhaMc; onAbrir: (v: VendaParaPreco) => void }) {
+  if (!l.premissasPreco || !l.precosMeta) return null;
+  const preco5 = l.precosMeta.find((p) => p.meta === 5)?.preco ?? null;
+  const acima = l.percMc !== null && l.percMc >= 5;
+  const venda: VendaParaPreco = {
+    produto: l.produto,
+    cdProduto: l.cdProduto,
+    canal: l.canal,
+    qtde: l.qtde,
+    percMc: l.percMc,
+    premissasPreco: l.premissasPreco,
+    precosMeta: l.precosMeta,
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => onAbrir(venda)}
+      title="Preço por unidade para chegar a 5% de MC (e outras metas)"
+      className={`mt-0.5 whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] font-medium ${
+        acima ? 'border-slate-200 text-slate-500 hover:bg-slate-50' : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+      }`}
+    >
+      {acima ? '≥ 5%' : preco5 === null ? 'p/ 5%: —' : `p/ 5%: ${numero(preco5)}`}
+    </button>
+  );
+}
+
 export function McVendasPage() {
   const api = useApi();
   const baixar = useApiDownload();
@@ -276,6 +317,8 @@ export function McVendasPage() {
   const [faixa, setFaixa] = useState<FaixaMc | ''>('');
 
   const [resumo, setResumo] = useState<Resumo | null>(null);
+  const [previsao, setPrevisao] = useState<Previsao | null>(null);
+  const [vendaPreco, setVendaPreco] = useState<VendaParaPreco | null>(null);
   const [linhas, setLinhas] = useState<LinhaMc[]>([]);
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(1);
@@ -346,6 +389,10 @@ export function McVendasPage() {
           setResumo(dadosResumo);
           setRanking(dadosRanking.itens);
         })
+        .catch((e: Error) => setErro(e.message));
+      // Em separado: são quatro consultas, e a tela não precisa esperar por elas.
+      api<Previsao>(`/dash/mc-vendas/previsao?${params}`)
+        .then(setPrevisao)
         .catch((e: Error) => setErro(e.message));
     }, 250);
     return () => clearTimeout(timer);
@@ -551,6 +598,8 @@ export function McVendasPage() {
         <FiltroMultiplo rotulo="Marca" opcoes={opcoes.marcas} selecionadas={marcas} onChange={setMarcas} />
         <CampoBusca valor={busca} onChange={setBusca} placeholder="NF, cliente ou produto..." />
       </div>
+
+      {previsao && <PrevisaoMes previsao={previsao} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
@@ -801,7 +850,10 @@ export function McVendasPage() {
                     <td className={`${NUM} text-slate-700`}>{numero(l.tarifa)}</td>
                     <td className={`${NUM} text-slate-700`}>{numero(l.frete)}</td>
                     <td className={`${NUM} font-semibold ${corMc(l.percMc)}`}>{numero(l.mc)}</td>
-                    <td className={`${NUM} font-semibold ${corMc(l.percMc)}`}>{pct(l.percMc)}</td>
+                    <td className={`${NUM} font-semibold ${corMc(l.percMc)}`}>
+                      <div>{pct(l.percMc)}</div>
+                      <BotaoPreco linha={l} onAbrir={setVendaPreco} />
+                    </td>
                   </tr>
                 ))}
                 {linhas.length === 0 && !carregando && (
@@ -899,6 +951,7 @@ export function McVendasPage() {
                           <th className={`${TH} text-right font-medium`}>ALÍQ. COF</th>
                           <th className={`${TH} text-right font-medium`}>COFINS</th>
                           {r.estimativa !== null && <th className={`${TH} text-right font-medium`}>A MAIS</th>}
+                          {r.rotuloEsperado && <th className={`${TH} text-right font-medium`}>{r.rotuloEsperado}</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -925,6 +978,13 @@ export function McVendasPage() {
                                 {l.cdProduto}
                                 {l.ncm ? ` · NCM ${l.ncm}` : ''}
                               </div>
+                              {(l.ufEmitente || l.origem !== null) && (
+                                <div className="text-slate-500">
+                                  {l.ufEmitente ? `${l.ufEmitente} → ${l.uf || '?'}` : ''}
+                                  {l.origem !== null ? ` · origem ${l.origem}` : ''}
+                                  {l.aliqInterna !== null ? ` · interna destino ${aliq(l.aliqInterna)}` : ''}
+                                </div>
+                              )}
                             </td>
                             <td className={`${TD} whitespace-nowrap text-slate-700`}>
                               {l.cfop || '—'} / {l.cst || '—'}
@@ -941,6 +1001,12 @@ export function McVendasPage() {
                             <td className={NUM}>{numero(l.cofins)}</td>
                             {r.estimativa !== null && (
                               <td className={`${NUM} font-semibold text-amber-800`}>{numero(l.estimativa)}</td>
+                            )}
+                            {r.rotuloEsperado && (
+                              <td className={`${NUM} font-semibold text-amber-800`}>
+                                {/* A regra interestadual espera uma alíquota; as de DIFAL, um valor. */}
+                                {r.rotuloEsperado.startsWith('ALÍQ') ? aliq(l.esperado) : numero(l.esperado)}
+                              </td>
                             )}
                           </tr>
                         ))}
@@ -1048,6 +1114,8 @@ export function McVendasPage() {
         inclui o FECP. O custo líquido vem do Fechamento de Custo mais recente até o fim do período, já sem os créditos
         de ICMS, PIS e COFINS. Venda sem custo fica fora da MC, em branco, nunca zero.
       </p>
+
+      <PrecoMetaDialog venda={vendaPreco} onFechar={() => setVendaPreco(null)} />
     </div>
   );
 }

@@ -5,15 +5,19 @@ import { montarFiltroComEscopo, type FiltroFaturamento } from '../faturamentoFil
 import { montarLinkVenda, primeiroPedido } from './linkVenda.js';
 import {
   FAIXAS_MC,
+  METAS_PRECO,
   aliquotaDaNota,
   calcularMc,
   classificarAbc,
   classificarFaixa,
   componentesDaLinha,
   percentualSobre,
+  precoParaMeta,
+  premissasPreco,
   type ClasseAbc,
   type ComponentesMc,
   type FaixaMc,
+  type PremissasPreco,
 } from './mcVendasCalculos.js';
 
 /**
@@ -176,6 +180,13 @@ export interface LinhaMcVendas {
   mc: number | null;
   percMc: number | null;
   faixa: FaixaMc | null;
+  /** Premissas por unidade desta venda (custo, frete, tarifa %, imposto %). `null` sem custo. */
+  premissasPreco: PremissasPreco | null;
+  /**
+   * Preço unitário que daria cada meta de MC % (`METAS_PRECO`), mantidas as
+   * premissas desta venda. `preco` nulo quando a meta não cabe no preço.
+   */
+  precosMeta: { meta: number; preco: number | null }[] | null;
   /** Número do pedido no canal de venda, quando a nota tem. Só a consulta paginada preenche. */
   pedidoMarketplace: string | null;
   /** Link da venda no painel do vendedor do canal. `null` quando não dá para montar. */
@@ -244,6 +255,7 @@ export function montarLinha(l: LinhaBanco): LinhaMcVendas {
   });
   const mc = calcularMc(c);
   const percMc = percentualSobre(mc, c.vendas);
+  const premissas = premissasPreco(c, Number(l.qtde));
 
   return {
     recno: l.recno,
@@ -276,6 +288,8 @@ export function montarLinha(l: LinhaBanco): LinhaMcVendas {
     mc,
     percMc,
     faixa: classificarFaixa(percMc, custoUnitario !== null),
+    premissasPreco: premissas,
+    precosMeta: premissas ? METAS_PRECO.map((meta) => ({ meta, preco: precoParaMeta(premissas, meta) })) : null,
     pedidoMarketplace: null,
     linkVenda: null,
     chaveNfe: null,
@@ -391,7 +405,7 @@ export async function buscarLinhasCompletas(
  * e só sobre as que têm custo (`_cc`). A MC é calculada sobre o segundo
  * conjunto — misturar venda sem custo na base faria a margem parecer maior.
  */
-const SOMAS_SQL = `
+export const SOMAS_SQL = `
   COUNT(*) AS itens,
   COALESCE(SUM(${TEM_CUSTO}), 0) AS itens_cc,
   COALESCE(SUM(f.qtde), 0) AS qtde,
@@ -424,7 +438,8 @@ export interface AgregadoMc {
   cobertura: number | null;
 }
 
-export function montarAgregado(l: RowDataPacket): AgregadoMc {
+/** Monta o agregado a partir das colunas de `SOMAS_SQL`, vindas do banco ou somadas em memória. */
+export function montarAgregado(l: Record<string, unknown>): AgregadoMc {
   const n = (coluna: string) => Number(l[coluna] ?? 0);
   const itensComCusto = n('itens_cc');
   const vendas = n('vendas');
